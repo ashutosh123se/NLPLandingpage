@@ -1218,17 +1218,18 @@ textarea::placeholder{opacity:1;color:#67747e}
       const b=flow.points[next];
       let x=a.x;
       let y=a.y;
-      let active=index;
       if(next!==0){
         x=a.x+(b.x-a.x)*progress;
         y=a.y+(b.y-a.y)*progress;
-        active=progress>=0.5?next:index;
       }else if(flow.loop){
-        // Follow the return wire; restart the first card when the loop closes.
+        // Follow the return wire as the before-NLP sequence loops back.
         const rest=1-progress;
         x=rest*rest*rest*a.x+3*rest*rest*progress+3*rest*progress*progress+progress*progress*progress*b.x;
         y=rest*rest*rest*a.y+3*rest*rest*progress*(a.y+18)+3*rest*progress*progress*(b.y-18)+progress*progress*progress*b.y;
       }
+      const active=flow.points.reduce(function(closest,point,i){
+        return Math.abs(point.y-y)<Math.abs(flow.points[closest].y-y)?i:closest;
+      },0);
       flow.dot.setAttribute('cx',x);
       flow.dot.setAttribute('cy',y);
       if(flow.active!==active){
