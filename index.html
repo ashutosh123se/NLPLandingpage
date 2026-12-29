@@ -613,6 +613,7 @@ textarea::placeholder{opacity:1;color:#67747e}
 #cw-brain-process .cw-step-number{position:relative;z-index:1;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--cw-paper);border:1px solid #d8d1c5;color:var(--cw-text);font-size:12px;line-height:1;font-weight:700;transition:background .5s,color .5s,border-color .5s}
 #cw-brain-process .cw-steps strong{display:block;font-size:15px;line-height:1.35;font-weight:700;color:var(--cw-ink)}
 #cw-brain-process .cw-steps li p{font-size:13px;line-height:1.5;margin-top:4px;color:var(--cw-text)}
+#cw-brain-process .cw-steps li,#cw-brain-process .cw-step-number{transition:none}
 #cw-brain-process .cw-steps li.is-current{background:var(--cw-highlight)}
 #cw-brain-process .cw-steps li.is-current .cw-step-number{background:var(--cw-state);border-color:var(--cw-state);color:#fff}
 #cw-brain-process .cw-outcome{margin-top:15px!important;padding-left:9px;font-size:13px;line-height:1.5;font-weight:700;color:var(--cw-state)!important}
@@ -794,7 +795,7 @@ textarea::placeholder{opacity:1;color:#67747e}
           <div class="cw-track">
             <svg class="cw-process-line" viewBox="0 0 42 230" aria-hidden="true" preserveAspectRatio="none">
               <path class="cw-wire" d="M21 21 L21 205 C-4 221 -4 4 21 21"/>
-              <circle r="4.5" class="cw-pulse"><animateMotion dur="6.6s" repeatCount="indefinite" path="M21 21 L21 205 C-4 221 -4 4 21 21"/></circle>
+              <circle r="4.5" class="cw-pulse"/>
             </svg>
             <ol class="cw-steps"><li data-index="0"><span class="cw-step-number">1</span><div><strong>Understand the concern</strong><p>Listen to what happened in the meeting.</p></div></li><li data-index="1"><span class="cw-step-number">2</span><div><strong>Prepare the words</strong><p>Rehearse an opening line with the client.</p></div></li><li data-index="2"><span class="cw-step-number">3</span><div><strong>Make a plan</strong><p>Agree that they’ll speak in the next meeting.</p></div></li><li data-index="3"><span class="cw-step-number">4</span><div><strong>Revisit the same difficulty</strong><p>They return saying they stayed quiet again.</p></div></li></ol>
           </div>
@@ -806,7 +807,7 @@ textarea::placeholder{opacity:1;color:#67747e}
             <svg class="cw-process-line" viewBox="0 0 42 230" aria-hidden="true" preserveAspectRatio="none">
               <path class="cw-wire" d="M21 21 L21 205"/>
               <path class="cw-wire" d="M16 198 L21 205 L26 198"/>
-              <circle r="4.5" class="cw-pulse"><animateMotion dur="6.6s" repeatCount="indefinite" path="M21 21 L21 205"/></circle>
+              <circle r="4.5" class="cw-pulse"/>
             </svg>
             <ol class="cw-steps"><li data-index="0"><span class="cw-step-number">1</span><div><strong>Understand the concern</strong><p>Listen to what happened in the meeting.</p></div></li><li data-index="1"><span class="cw-step-number">2</span><div><strong>Define a specific goal</strong><p>Choose one meeting and one point they want to make.</p></div></li><li data-index="2"><span class="cw-step-number">3</span><div><strong>Trace the moment they go quiet</strong><p>Explore what they picture, tell themselves and feel just before they stop.</p></div></li><li data-index="3"><span class="cw-step-number">4</span><div><strong>Understand the earlier setback</strong><p>They recall being cut off before and expecting the same response again.</p></div></li><li data-index="4"><span class="cw-step-number">5</span><div><strong>Practise reframing</strong><p>Explore other interpretations of that meeting and what it means for the next one.</p></div></li><li data-index="5"><span class="cw-step-number">6</span><div><strong>Try anchoring and rehearse</strong><p>Connect a simple cue with a remembered feeling of confidence, then practise the opening line.</p></div></li><li data-index="6"><span class="cw-step-number">7</span><div><strong>Choose an action and review it</strong><p>The client chooses a first contribution. Next session, review what helped and adapt.</p></div></li></ol>
           </div>
@@ -1186,69 +1187,116 @@ textarea::placeholder{opacity:1;color:#67747e}
   const brainImage=root.querySelector('.cw-brain');
   if(reflectionImage&&brainImage)reflectionImage.setAttribute('href',brainImage.getAttribute('src'));
   const motionButton=root.querySelector('[data-motion]');
-  const sides=Array.from(root.querySelectorAll('.cw-side'));
+  const flows=Array.from(root.querySelectorAll('.cw-side')).map(function(side){
+    return {
+      side:side,
+      items:Array.from(side.querySelectorAll('.cw-steps li')),
+      svg:side.querySelector('.cw-process-line'),
+      dot:side.querySelector('.cw-pulse'),
+      loop:side.classList.contains('cw-before'),
+      points:[],
+      active:-1
+    };
+  });
   const stepMilliseconds=2600;
-  let phase=0;
-  let timer=null;
+  let elapsed=0;
+  let frame=null;
+  let lastTimestamp=null;
   let userPaused=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let inView=true;
-  function showStep(){
-    sides.forEach(function(side){
-      const items=Array.from(side.querySelectorAll('.cw-steps li'));
-      items.forEach(function(item,i){item.classList.toggle('is-current',i===phase%items.length);});
+
+  function renderFlow(){
+    // The dot and highlighted card are updated together from the same clock.
+    const position=elapsed/stepMilliseconds;
+    flows.forEach(function(flow){
+      if(!flow.points.length)return;
+      const index=Math.floor(position)%flow.points.length;
+      const next=(index+1)%flow.points.length;
+      const fraction=position-Math.floor(position);
+      const progress=fraction*fraction*(3-2*fraction);
+      const a=flow.points[index];
+      const b=flow.points[next];
+      let x=a.x;
+      let y=a.y;
+      let active=index;
+      if(next!==0){
+        x=a.x+(b.x-a.x)*progress;
+        y=a.y+(b.y-a.y)*progress;
+        active=progress>=0.5?next:index;
+      }else if(flow.loop){
+        // Follow the return wire; restart the first card when the loop closes.
+        const rest=1-progress;
+        x=rest*rest*rest*a.x+3*rest*rest*progress+3*rest*progress*progress+progress*progress*progress*b.x;
+        y=rest*rest*rest*a.y+3*rest*rest*progress*(a.y+18)+3*rest*progress*progress*(b.y-18)+progress*progress*progress*b.y;
+      }
+      flow.dot.setAttribute('cx',x);
+      flow.dot.setAttribute('cy',y);
+      if(flow.active!==active){
+        flow.items.forEach(function(item,i){item.classList.toggle('is-current',i===active);});
+        flow.active=active;
+      }
     });
   }
+
   function layoutPaths(){
-    sides.forEach(function(side){
-      if(!side.getClientRects().length)return;
-      const track=side.querySelector('.cw-track');
-      const list=side.querySelector('.cw-steps');
-      const svg=side.querySelector('.cw-process-line');
-      const badges=Array.from(list.querySelectorAll('.cw-step-number'));
-      if(!badges.length)return;
+    flows.forEach(function(flow){
+      if(!flow.side.getClientRects().length)return;
+      const track=flow.side.querySelector('.cw-track');
+      const list=flow.side.querySelector('.cw-steps');
       const box=track.getBoundingClientRect();
-      const a=badges[0].getBoundingClientRect();
-      const z=badges[badges.length-1].getBoundingClientRect();
-      const x=a.left+a.width/2-box.left;
-      const y=a.top+a.height/2-box.top;
-      const end=z.top+z.height/2-box.top;
+      flow.points=flow.items.map(function(item){
+        const badge=item.querySelector('.cw-step-number').getBoundingClientRect();
+        return {x:badge.left+badge.width/2-box.left,y:badge.top+badge.height/2-box.top};
+      });
+      if(!flow.points.length)return;
+      const a=flow.points[0];
+      const z=flow.points[flow.points.length-1];
       const height=Math.max(1,Math.ceil(list.getBoundingClientRect().height));
-      const loop=side.classList.contains('cw-before');
-      let path='M'+x+' '+y+' L'+x+' '+end;
-      if(loop)path+=' C1 '+(end+18)+' 1 '+(y-18)+' '+x+' '+y;
-      svg.setAttribute('viewBox','0 0 36 '+height);
-      svg.style.height=height+'px';
-      const wires=svg.querySelectorAll('.cw-wire');
+      let path='M'+a.x+' '+a.y+' L'+a.x+' '+z.y;
+      if(flow.loop)path+=' C1 '+(z.y+18)+' 1 '+(a.y-18)+' '+a.x+' '+a.y;
+      flow.svg.setAttribute('viewBox','0 0 36 '+height);
+      flow.svg.style.height=height+'px';
+      const wires=flow.svg.querySelectorAll('.cw-wire');
       wires[0].setAttribute('d',path);
-      if(wires[1])wires[1].setAttribute('d','M'+(x-5)+' '+(end-7)+' L'+x+' '+end+' L'+(x+5)+' '+(end-7));
-      const motion=svg.querySelector('animateMotion');
-      motion.setAttribute('path',path);
-      motion.setAttribute('dur',(badges.length*stepMilliseconds/1000)+'s');
+      if(wires[1])wires[1].setAttribute('d','M'+(a.x-5)+' '+(z.y-7)+' L'+a.x+' '+z.y+' L'+(a.x+5)+' '+(z.y-7));
     });
+    renderFlow();
   }
+
+  function tick(timestamp){
+    if(lastTimestamp!==null)elapsed+=timestamp-lastTimestamp;
+    lastTimestamp=timestamp;
+    renderFlow();
+    frame=requestAnimationFrame(tick);
+  }
+
   function setMotion(){
-    if(timer)clearInterval(timer);
-    timer=null;
-    const running=!userPaused&&inView;
+    if(frame!==null)cancelAnimationFrame(frame);
+    frame=null;
+    lastTimestamp=null;
+    const running=!userPaused&&inView&&!document.hidden;
     root.classList.toggle('cw-motion-paused',!running);
-    root.querySelectorAll('.cw-process-line, .cw-brain-shine').forEach(function(svg){
+    root.querySelectorAll('.cw-brain-shine').forEach(function(svg){
       if(running&&svg.unpauseAnimations)svg.unpauseAnimations();
       else if(!running&&svg.pauseAnimations)svg.pauseAnimations();
     });
     motionButton.textContent=userPaused?'Play animation':'Pause animation';
     motionButton.setAttribute('aria-pressed',String(userPaused));
-    if(running)timer=setInterval(function(){phase=(phase+1)%28;showStep();},stepMilliseconds);
+    if(running)frame=requestAnimationFrame(tick);
   }
+
   root.querySelectorAll('[data-side]').forEach(function(button){
     button.addEventListener('click',function(){
       comparison.dataset.active=button.dataset.side;
       root.querySelectorAll('[data-side]').forEach(function(item){item.setAttribute('aria-pressed',String(item===button));});
-      phase=0;showStep();
-      requestAnimationFrame(layoutPaths);
+      elapsed=0;
+      lastTimestamp=null;
+      layoutPaths();
     });
   });
   motionButton.addEventListener('click',function(){userPaused=!userPaused;setMotion();});
-  showStep();layoutPaths();setMotion();
+  document.addEventListener('visibilitychange',setMotion);
+  layoutPaths();setMotion();
   if('ResizeObserver' in window)new ResizeObserver(layoutPaths).observe(root);
   else window.addEventListener('resize',layoutPaths);
   if('IntersectionObserver' in window)new IntersectionObserver(function(entries){inView=entries[0].isIntersecting;setMotion();},{threshold:0.05}).observe(root);
@@ -1256,3 +1304,4 @@ textarea::placeholder{opacity:1;color:#67747e}
 </script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a711649f4c78eaf3',t:'MTc5ODQ2OTU5MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a711649f4c78eaf3',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
+
